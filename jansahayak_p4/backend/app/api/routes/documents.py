@@ -1,0 +1,179 @@
+import os
+import uuid
+from pathlib import Path
+
+from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Form
+from sqlalchemy.orm import Session
+
+from app.db.database import get_db
+from app.models.models import Application, Document, AuditLog, Requirement
+from app.core.config import settings
+from app.core.dependencies import current_user, role_required
+from app.schemas.schemas import InspectIn
+from app.ai.document_validator import validate_document, DocumentValidationError
+
+router = APIRouter(prefix="/documents", tags=["Documents"])
+
+
+def out(d):
+    return {
+        "id": d.id,
+        "applicationId": d.application_id,
+        "requirementId": d.requirement_id,
+        "documentType": d.document_type,
+        "title": d.title,
+        "fileName": d.file_name,
+        "fileSizeBytes": d.file_size_bytes,
+        "mimeType": d.mime_type,
+        "previewUrl": "",
+        "uploadedAt": d.uploaded_at.isoformat(),
+        "status": d.status,
+        "aiConfidence": 0,
+        "aiNotes": "Verification pending",
+        "extractedFields": [],
+        "officerComment": d.officer_comment,
+    }
+
+
+def authorize_application_access(application, user, *, allow_upload=False):
+    if user.role == "citizen":
+        if application.citizen_id != user.id:
+            raise HTTPException(403, "Not your application")
+        return
+    if user.role == "admin":
+        return
+    if user.role == "officer":
+        # Officers may access only applications assigned to them, unless assignment
+        # has not yet been made and the officer is reviewing the queue.
+        if application.assigned_officer_id != user.id:
+            raise HTTPException(403, "Application is not assigned to you")
+        return
+    raise HTTPException(403, "Insufficient permissions")
+
+
+@router.post("/upload")
+def upload(
+    applicationId: str = Form(...),
+    requirementId: str = Form(...),
+    documentType: str = Form(...),
+    title: str = Form(...),
+    file: UploadFile = File(...),
+    db: Session = Depends(get_db),
+    user=Depends(current_user),
+):
+    a = db.query(Application).filter(Application.id == applicationId).first()
+    if not a:
+        raise HTTPException(404, "Application not found")
+    authorize_application_access(a, user, allow_upload=True)
+
+    requirement = db.query(Requirement).filter(
+        Requirement.id == requirementId,
+        Requirement.service_id == a.service_id,
+    ).first()
+    if not requirement:
+        raise HTTPException(400, "Document requirement does not belong to this application's service")
+    if documentType.strip().lower() != requirement.document_type.strip().lower():
+        raise HTTPException(400, "Document type does not match the selected requirement")
+
+    content = file.file.read()
+    try:
+        detected_mime, file_hash = validate_document(content, file.filename or "", file.content_type or "")
+    except DocumentValidationError as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+    # Detect exact duplicates within this application using hashes of previously stored
+    # documents. This avoids a schema migration for this initial hardening stage.
+    for existing in db.query(Document).filter(Document.application_id == a.id).all():
+        try:
+            with open(existing.file_path, "rb") as prior:
+                if __import__("hashlib").sha256(prior.read()).hexdigest() == file_hash:
+                    raise HTTPException(409, "An identical document is already uploaded to this application")
+        except HTTPException:
+            raise
+        except OSError:
+            continue
+
+    os.makedirs(settings.upload_dir, exist_ok=True)
+    ext = Path(file.filename or "").suffix.lower()
+    name = f"{uuid.uuid4()}{ext}"
+    path = os.path.join(settings.upload_dir, name)
+    with open(path, "xb") as stored_file:
+        stored_file.write(content)
+
+    try:
+        d = Document(
+            application_id=a.id,
+            requirement_id=requirementId,
+            document_type=documentType,
+            title=title.strip() or requirement.title,
+            file_name=file.filename or name,
+            file_path=path,
+            file_size_bytes=len(content),
+            mime_type=detected_mime,
+            status="pending",
+        )
+        db.add(d)
+        db.flush()
+        db.add(AuditLog(
+            actor_id=user.id,
+            action="DOCUMENT_UPLOADED",
+            target_type="document",
+            target_id=str(d.id),
+            details=f"{d.file_name};sha256={file_hash}",
+        ))
+        db.commit()
+        db.refresh(d)
+        return out(d)
+    except Exception:
+        db.rollback()
+        try:
+            os.remove(path)
+        except OSError:
+            pass
+        raise
+
+
+@router.delete("/{did}")
+def delete(did: str, db: Session = Depends(get_db), user=Depends(current_user)):
+    d = db.query(Document).filter(Document.id == did).first()
+    if not d:
+        raise HTTPException(404, "Document not found")
+    a = db.query(Application).filter(Application.id == d.application_id).first()
+    if not a:
+        raise HTTPException(404, "Application not found")
+    authorize_application_access(a, user)
+    try:
+        os.remove(d.file_path)
+    except OSError:
+        pass
+    db.delete(d)
+    db.add(AuditLog(actor_id=user.id, action="DOCUMENT_DELETED",
+                     target_type="document", target_id=d.id, details=d.file_name))
+    db.commit()
+    return {"ok": True}
+
+
+@router.patch("/{did}/inspect")
+def inspect(
+    did: str,
+    data: InspectIn,
+    db: Session = Depends(get_db),
+    off=Depends(role_required("officer", "admin")),
+):
+    d = db.query(Document).filter(Document.id == did).first()
+    if not d:
+        raise HTTPException(404, "Document not found")
+    a = db.query(Application).filter(Application.id == d.application_id).first()
+    if not a:
+        raise HTTPException(404, "Application not found")
+    authorize_application_access(a, off)
+    allowed_statuses = {"pending", "verified", "rejected", "review"}
+    if data.status not in allowed_statuses:
+        raise HTTPException(400, "Invalid document inspection status")
+    d.status = data.status
+    d.officer_comment = data.officerComment
+    db.add(AuditLog(actor_id=off.id, action="DOCUMENT_INSPECTED",
+                     target_type="document", target_id=d.id, details=data.status))
+    db.commit()
+    db.refresh(d)
+    return out(d)

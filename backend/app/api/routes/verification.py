@@ -6,6 +6,7 @@ from app.models.verification import VerificationRun,VerificationCheck,ExtractedF
 from app.core.dependencies import current_user
 from app.core.config import settings
 from app.ai.pipeline import run_document_pipeline,run_rules
+from app.ai.deterministic_verification import compare_sources
 router=APIRouter(tags=['Verification'])
 
 @router.post('/applications/{aid}/verify')
@@ -38,14 +39,15 @@ def verify(aid:str,db:Session=Depends(get_db),user=Depends(current_user)):
         d.status='ai_verified' if fields else 'pending'
         doc_reports.append({'documentId':d.id,'documentType':d.document_type,'ocrEngine':result.get('ocr_engine'),'ocrStatus':result.get('ocr_status'),'ocrFlags':result.get('ocr_flags',[]),'ocrPages':result.get('ocr_pages',[]),'ocrText':result.get('ocr_text','')[:5000],'fields':fields,'fieldDetails':result.get('field_details',{}),'extractionStatus':result.get('extraction_status'),'promptVersion':result.get('prompt_version'),'notes':result.get('notes','')})
     findings.extend(run_rules(a.form_data or {},rules))
+    consistency_findings,consistency,consistency_meta=compare_sources(a.form_data or {},doc_reports)
+    findings.extend(consistency_findings)
     rule_warnings=sum(1 for x in findings if x.get('status')=='WARNING')
-    consistency=0 # not assessed unless comparison data is available
     run=VerificationRun(application_id=a.id,status='completed',overall_outcome='review_required',report={})
     db.add(run);db.flush()
     for f in findings:
-        db.add(VerificationCheck(run_id=run.id,category=f.get('type','check'),check_name=f.get('title','Check'),status=f.get('status','WARNING'),message=f.get('description',''),evidence={'fieldAffected':f.get('fieldAffected')}))
+        db.add(VerificationCheck(run_id=run.id,category=f.get('type','check'),check_name=f.get('title','Check'),status=f.get('status','WARNING'),message=f.get('description',''),evidence=f.get('evidence') or {'fieldAffected':f.get('fieldAffected')}))
     score=max(0,min(100,completeness-rule_warnings*5))
-    report={'generatedAt':run.created_at.isoformat(),'overallScore':score,'eligibilityPassed':False,'completenessScore':completeness,'consistencyScore':consistency,'summary':'Automated document intake and configured-rule screening only. This is not an official eligibility determination; officer review is required.','missingDocuments':missing,'findings':findings,'recommendedAction':'request_documents' if missing else 'manual_review','documents':doc_reports,'verificationRunId':run.id}
+    report={'generatedAt':run.created_at.isoformat(),'overallScore':score,'eligibilityPassed':False,'completenessScore':completeness,'consistencyScore':consistency,'consistencyDetails':consistency_meta,'summary':'Automated document intake and configured-rule screening only. This is not an official eligibility determination; officer review is required.','missingDocuments':missing,'findings':findings,'recommendedAction':'request_documents' if missing else 'manual_review','documents':doc_reports,'verificationRunId':run.id}
     run.report=report; a.status='action_required' if missing else 'under_officer_review'
     db.commit()
     return report
