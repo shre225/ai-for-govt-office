@@ -7,6 +7,7 @@ import { applicationService } from '../../services/applicationService';
 import { officerService } from '../../services/officerService';
 import type { Application, OfficerDecisionPayload } from '../../types/application';
 import { formatDateTime } from '../../utils/helpers';
+import { OfficerEvidenceReview } from './OfficerEvidenceReview';
 
 export function ApplicationReview() {
   const { applicationId } = useParams<{ applicationId: string }>();
@@ -121,6 +122,8 @@ export function ApplicationReview() {
           {feedback}
         </div>
       )}
+
+      <OfficerEvidenceReview applicationId={application.id} />
 
       <div className="row g-4">
         <div className="col-lg-8">

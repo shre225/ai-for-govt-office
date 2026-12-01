@@ -8,6 +8,7 @@ import type { SidebarNavItem } from '../components/Sidebar';
 const officerNavItems: SidebarNavItem[] = [
   { to: '/officer/dashboard', label: 'Officer Overview', icon: 'bi-shield-check' },
   { to: '/officer/pending', label: 'Pending Applications', icon: 'bi-inboxes' },
+  
 ];
 
 export function OfficerLayout() {
