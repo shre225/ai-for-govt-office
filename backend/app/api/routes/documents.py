@@ -238,3 +238,36 @@ def inspect(
     db.commit()
     db.refresh(d)
     return out(d)
+
+@router.get("/{did}/indicators")
+def document_indicators(did: str, db: Session = Depends(get_db), user=Depends(role_required("officer", "admin"))):
+    """Phase 9: advisory document indicators for an authorized officer/admin."""
+    d = db.query(Document).filter(Document.id == did).first()
+    if not d:
+        raise HTTPException(404, "Document not found")
+    a = db.query(Application).filter(Application.id == d.application_id).first()
+    if not a:
+        raise HTTPException(404, "Application not found")
+    authorize_application_access(a, user)
+    root = Path(settings.upload_dir).resolve()
+    stored = Path(d.file_path).resolve()
+    try:
+        stored.relative_to(root)
+    except ValueError:
+        raise HTTPException(404, "Document file not found")
+    if not stored.is_file():
+        raise HTTPException(404, "Document file not found")
+
+    from app.ai.document_indicators import analyze_document_indicators
+    from app.models.verification import VerificationRun
+    latest = db.query(VerificationRun).filter(VerificationRun.application_id == a.id).order_by(VerificationRun.created_at.desc()).first()
+    ocr_text = ""
+    if latest and isinstance(latest.report, dict):
+        for item in latest.report.get("documents", []):
+            if item.get("documentId") == d.id:
+                ocr_text = item.get("ocrText", "") or ""
+                break
+    result = analyze_document_indicators(str(stored), d.document_type, ocr_text)
+    db.add(AuditLog(actor_id=user.id, action="DOCUMENT_INDICATORS_VIEWED", target_type="document", target_id=d.id, details="Phase 9 advisory indicator analysis"))
+    db.commit()
+    return result

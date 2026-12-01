@@ -9,6 +9,7 @@ import type { Application, OfficerDecisionPayload } from '../../types/applicatio
 import { formatDateTime } from '../../utils/helpers';
 import { OfficerEvidenceReview } from './OfficerEvidenceReview';
 import { OfficerCaseTimeline } from './OfficerCaseTimeline';
+import { Phase9DocumentIndicators } from './Phase9DocumentIndicators';
 
 export function ApplicationReview() {
   const { applicationId } = useParams<{ applicationId: string }>();
@@ -127,6 +128,8 @@ export function ApplicationReview() {
       <OfficerCaseTimeline applicationId={application.id} />
 
       <OfficerEvidenceReview applicationId={application.id} />
+
+      <Phase9DocumentIndicators documents={application.documents} />
 
       <div className="row g-4">
         <div className="col-lg-8">
