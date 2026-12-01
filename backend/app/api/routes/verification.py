@@ -30,10 +30,13 @@ def verify(aid:str,db:Session=Depends(get_db),user=Depends(current_user)):
             result={'ocr_text':'','ocr_engine':'error','fields':{},'notes':f'Processing error ({type(e).__name__}); manual review required.'}
         fields=result.get('fields',{})
         for key,val in fields.items():
-            record=ExtractedField(document_id=d.id,field_name=str(key),field_value='' if val is None else str(val),confidence=0.0,source_text=result.get('ocr_text','')[:1000])
-            db.add(record); extracted_records.append({'field':str(key),'extractedValue':'' if val is None else str(val),'confidence':0,'matches':None})
+            detail=(result.get('field_details') or {}).get(str(key),{})
+            evidence=detail.get('evidence') or ''
+            confidence=detail.get('confidence')
+            record=ExtractedField(document_id=d.id,field_name=str(key),field_value='' if val is None else str(val),confidence=float(confidence or 0.0),source_text=evidence[:1000])
+            db.add(record); extracted_records.append({'field':str(key),'extractedValue':'' if val is None else str(val),'confidence':confidence,'evidence':evidence or None,'evidenceValid':bool(detail.get('evidence_valid')),'matches':None})
         d.status='ai_verified' if fields else 'pending'
-        doc_reports.append({'documentId':d.id,'documentType':d.document_type,'ocrEngine':result.get('ocr_engine'),'ocrText':result.get('ocr_text','')[:5000],'fields':fields,'notes':result.get('notes','')})
+        doc_reports.append({'documentId':d.id,'documentType':d.document_type,'ocrEngine':result.get('ocr_engine'),'ocrStatus':result.get('ocr_status'),'ocrFlags':result.get('ocr_flags',[]),'ocrPages':result.get('ocr_pages',[]),'ocrText':result.get('ocr_text','')[:5000],'fields':fields,'fieldDetails':result.get('field_details',{}),'extractionStatus':result.get('extraction_status'),'promptVersion':result.get('prompt_version'),'notes':result.get('notes','')})
     findings.extend(run_rules(a.form_data or {},rules))
     rule_warnings=sum(1 for x in findings if x.get('status')=='WARNING')
     consistency=0 # not assessed unless comparison data is available
