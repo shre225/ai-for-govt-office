@@ -29,3 +29,41 @@ def test_missing_correction_data_is_cautious():
     result=grounded_answer("missing documents correction",[],app)
     assert "Proof of address" in result["answer"]
     assert "readable scan" in result["answer"]
+
+def test_greeting_is_not_catalogue_fallback():
+    result=grounded_answer("Hi",[])
+    assert "Hello!" in result["answer"]
+    assert "currently configured service catalogue" not in result["answer"]
+    assert result["sources"]==[]
+
+def test_help_lists_assistant_capabilities_without_sources():
+    result=grounded_answer("what can you do",[])
+    assert "required documents" in result["answer"]
+    assert result["sources"]==[]
+
+def test_thanks_is_handled_conversationally():
+    result=grounded_answer("Thank you",[])
+    assert "You're welcome" in result["answer"]
+    assert result["sources"]==[]
+
+def test_greeting_variants_and_punctuation():
+    for greeting in ('Hi!', 'hey there', 'Hiii', 'Namaste'):
+        result=grounded_answer(greeting,[])
+        assert 'Hello!' in result['answer']
+        assert result['sources']==[]
+
+def test_catalogue_empty_message_is_clear():
+    result=grounded_answer('list available services',[])
+    assert 'no active services configured' in result['answer'].lower()
+
+def test_list_services_intent():
+    result=grounded_answer('list services',SERVICES)
+    assert 'Income Certificate' in result['answer'] and 'Residence Certificate' in result['answer']
+
+def test_requirement_text_can_match_service():
+    result=grounded_answer('recent proof for income certificate',SERVICES)
+    assert 'Income Certificate' in result['answer']
+
+def test_unmatched_answer_suggests_query():
+    result=grounded_answer('where can I renew my fishing permit',SERVICES)
+    assert 'List available services' in result['answer']
