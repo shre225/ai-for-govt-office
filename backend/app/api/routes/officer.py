@@ -52,3 +52,23 @@ def review_findings(aid:str,data:OfficerReviewIn,db:Session=Depends(get_db),off=
     db.add(AuditLog(actor_id=off.id,action="FINDINGS_REVIEWED",target_type="verification_run",target_id=run.id,details=f"Reviewed {len(data.updates)} finding(s); note: {data.reviewNote[:500]}"))
     db.commit()
     return {"applicationId":aid,"verificationRunId":run.id,"humanReview":updated.get("humanReview"),"findings":updated.get("findings",[])}
+
+@router.get("/operational-metrics")
+def operational_metrics(off=Depends(role_required("officer","admin"))):
+    """Aggregate, non-content telemetry. Officer/admin only; no OCR text or extracted values."""
+    from app.ai.operations import snapshot
+    return snapshot()
+
+@router.get("/verification-analytics")
+def verification_analytics(db:Session=Depends(get_db),off=Depends(role_required("officer","admin"))):
+    """Transparent aggregate queue and verification counts, not applicant risk ranking."""
+    from sqlalchemy import func
+    from app.models.verification import VerificationRun
+    app_query=db.query(Application)
+    if off.role=="officer": app_query=app_query.filter(Application.assigned_officer_id==off.id)
+    apps=app_query.all()
+    statuses={}
+    for item in apps: statuses[item.status]=statuses.get(item.status,0)+1
+    runs=db.query(VerificationRun).join(Application,VerificationRun.application_id==Application.id)
+    if off.role=="officer": runs=runs.filter(Application.assigned_officer_id==off.id)
+    return {"applications_visible":len(apps),"status_counts":statuses,"verification_runs":runs.count(),"queue_note":"Counts are operational workload indicators only. They are not automated eligibility or fraud rankings."}

@@ -46,7 +46,7 @@ def verify(aid:str,db:Session=Depends(get_db),user=Depends(current_user)):
             record=ExtractedField(document_id=d.id,field_name=str(key),field_value='' if val is None else str(val),confidence=float(confidence or 0.0),source_text=evidence[:1000])
             db.add(record); extracted_records.append({'field':str(key),'extractedValue':'' if val is None else str(val),'confidence':confidence,'evidence':evidence or None,'evidenceValid':bool(detail.get('evidence_valid')),'matches':None})
         d.status='ai_verified' if fields else 'pending'
-        doc_reports.append({'documentId':d.id,'documentType':d.document_type,'ocrEngine':result.get('ocr_engine'),'ocrStatus':result.get('ocr_status'),'ocrFlags':result.get('ocr_flags',[]),'ocrPages':result.get('ocr_pages',[]),'ocrText':result.get('ocr_text','')[:5000],'fields':fields,'fieldDetails':result.get('field_details',{}),'extractionStatus':result.get('extraction_status'),'promptVersion':result.get('prompt_version'),'notes':result.get('notes','')})
+        doc_reports.append({'documentId':d.id,'documentType':d.document_type,'ocrEngine':result.get('ocr_engine'),'ocrStatus':result.get('ocr_status'),'ocrFlags':result.get('ocr_flags',[]),'ocrPages':result.get('ocr_pages',[]),'ocrText':result.get('ocr_text','')[:5000],'fields':fields,'fieldDetails':result.get('field_details',{}),'extractionStatus':result.get('extraction_status'),'promptVersion':result.get('prompt_version'),'modelVersion':result.get('model_version'),'documentHashPrefix':result.get('document_hash_prefix'),'ocrLatencyMs':result.get('ocr_latency_ms'),'extractionLatencyMs':result.get('extraction_latency_ms'),'notes':result.get('notes','')})
     findings.extend(run_rules(a.form_data or {},rules))
     consistency_findings,consistency,consistency_meta=compare_sources(a.form_data or {},doc_reports)
     findings.extend(consistency_findings)
@@ -60,7 +60,7 @@ def verify(aid:str,db:Session=Depends(get_db),user=Depends(current_user)):
     score=max(0,min(100,completeness-rule_warnings*5))
     report={'generatedAt':run.created_at.isoformat(),'overallScore':score,'eligibilityPassed':False,'completenessScore':completeness,'consistencyScore':consistency,'consistencyDetails':consistency_meta,'summary':'Automated document intake and configured-rule screening only. This is not an official eligibility determination; officer review is required.','missingDocuments':missing,'findings':findings,'recommendedAction':'request_documents' if missing else 'manual_review','documents':doc_reports,'verificationRunId':run.id}
     run.report=report; a.status='action_required' if missing else 'under_officer_review'
-    db.add(AuditLog(actor_id=user.id,action='VERIFICATION_RUN',target_type='application',target_id=a.id,details=f'run={run.id};documents={len(docs)};findings={len(findings)}'))
+    db.add(AuditLog(actor_id=user.id,action='VERIFICATION_RUN',target_type='application',target_id=a.id,details=f'run={run.id};documents={len(docs)};findings={len(findings)};phase12=operational_metrics_enabled'))
     db.commit()
     return report
 
