@@ -2,7 +2,7 @@ import os
 import uuid
 from pathlib import Path
 
-from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Form
+from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Form, Request
 from fastapi.responses import FileResponse
 from sqlalchemy.orm import Session
 
@@ -53,15 +53,39 @@ def authorize_application_access(application, user, *, allow_upload=False):
 
 
 @router.post("/upload")
-def upload(
-    applicationId: str = Form(...),
-    requirementId: str = Form(...),
-    documentType: str = Form(...),
-    title: str = Form(...),
-    file: UploadFile = File(...),
+async def upload(
+    request: Request,
     db: Session = Depends(get_db),
     user=Depends(current_user),
 ):
+    # Parse multipart manually to make this endpoint tolerant of camelCase and
+    # snake_case clients, and return actionable errors instead of FastAPI's
+    # generic 422 for missing form fields.
+    try:
+        form = await request.form()
+    except Exception as exc:
+        raise HTTPException(400, "Upload must be a valid multipart/form-data request") from exc
+
+    def form_value(*names):
+        for name in names:
+            value = form.get(name)
+            if isinstance(value, str) and value.strip():
+                return value.strip()
+        return None
+
+    applicationId = form_value("applicationId", "application_id")
+    requirementId = form_value("requirementId", "requirement_id")
+    documentType = form_value("documentType", "document_type")
+    title = form_value("title")
+    file = form.get("file")
+    missing = [name for name, value in (("applicationId", applicationId), ("requirementId", requirementId), ("documentType", documentType), ("title", title), ("file", file)) if value is None]
+    if missing:
+        raise HTTPException(400, "Missing upload fields: " + ", ".join(missing))
+    if not isinstance(file, UploadFile):
+        # Starlette's UploadFile instance is accepted; defensive check for malformed clients.
+        if not hasattr(file, "read") or not hasattr(file, "filename"):
+            raise HTTPException(400, "The 'file' field must contain an uploaded file")
+
     a = db.query(Application).filter(Application.id == applicationId).first()
     if not a:
         raise HTTPException(404, "Application not found")

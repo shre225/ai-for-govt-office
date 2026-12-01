@@ -12,12 +12,16 @@ export const USER_STORAGE_KEY = 'jansahayak_current_user';
 export const apiClient = axios.create({
   baseURL: API_BASE_URL,
   timeout: 300000,
-  headers: {
-    'Content-Type': 'application/json',
-  },
+  headers: {},
 });
 
 apiClient.interceptors.request.use((config) => {
+  // FormData must use the browser-generated multipart boundary. Remove the
+  // instance-wide JSON content type for multipart requests.
+  if (typeof FormData !== 'undefined' && config.data instanceof FormData) {
+    config.headers.delete('Content-Type');
+    config.headers['Content-Type'] = undefined;
+  }
   const token = localStorage.getItem(TOKEN_STORAGE_KEY);
   if (token) {
     config.headers.Authorization = `Bearer ${token}`;
