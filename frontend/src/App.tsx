@@ -20,6 +20,7 @@ import { TrackApplication } from './pages/citizen/TrackApplication';
 import { UploadDocuments } from './pages/citizen/UploadDocuments';
 import { VerificationResults } from './pages/citizen/VerificationResults';
 import { CitizenAssistant } from './pages/citizen/CitizenAssistant';
+import { LanguageProvider } from './context/LanguageContext';
 import { ApplicationReview } from './pages/officer/ApplicationReview';
 import { OfficerDashboard } from './pages/officer/Dashboard';
 import { DocumentInspection } from './pages/officer/DocumentInspection';
@@ -36,7 +37,7 @@ function RootRedirect() {
 
 export function App() {
   return (
-    <AuthProvider>
+    <LanguageProvider><AuthProvider>
       <BrowserRouter>
         <Routes>
           <Route path="/" element={<RootRedirect />} />
@@ -102,7 +103,7 @@ export function App() {
           <Route path="*" element={<RootRedirect />} />
         </Routes>
       </BrowserRouter>
-    </AuthProvider>
+    </AuthProvider></LanguageProvider>
   );
 }
 

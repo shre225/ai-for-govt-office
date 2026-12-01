@@ -300,3 +300,8 @@ h1, h2, h3, h4, h5, h6, .font-display {
   font-weight: 600;
   background-color: #f8fafc;
 }
+
+/* Phase 11: focus visibility, reduced motion, touch targets and contrast helpers */
+:focus-visible { outline: 3px solid #d97706 !important; outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { scroll-behavior: auto !important; animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; } }
+button, input, select, textarea { min-height: 40px; }

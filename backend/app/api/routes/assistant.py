@@ -10,6 +10,7 @@ router=APIRouter(prefix="/assistant",tags=["Citizen Assistant"])
 class ChatRequest(BaseModel):
     message: str = Field(min_length=1,max_length=1500)
     application_id: str|None = None
+    language: str = Field(default="en",pattern="^(en|hi)$")
 
 @router.post("/chat")
 def chat(data:ChatRequest,db:Session=Depends(get_db),user=Depends(current_user)):
@@ -27,7 +28,7 @@ def chat(data:ChatRequest,db:Session=Depends(get_db),user=Depends(current_user))
             service=db.query(Service).filter(Service.id==a.service_id).first()
             docs=db.query(Document).filter(Document.application_id==a.id).all()
             app_record={"id":a.id,"referenceNumber":a.reference_number,"status":a.status,"serviceName":service.name if service else "Service","updatedAt":a.updated_at.isoformat() if a.updated_at else "","requestedDocuments":a.requested_documents or [],"officerRemarks":a.officer_remarks,"documents":[{"title":d.title,"documentType":d.document_type,"status":d.status} for d in docs]}
-    result=grounded_answer(data.message,records,app_record)
+    result=grounded_answer(data.message,records,app_record,language=data.language)
     db.add(AuditLog(actor_id=user.id,action="CITIZEN_ASSISTANT_QUERY",target_type="assistant",target_id=user.id,details=f"Query length={len(data.message)}; sources={len(result['sources'])}"))
     db.commit()
     return result
