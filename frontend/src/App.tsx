@@ -19,6 +19,7 @@ import { CitizenServices } from './pages/citizen/Services';
 import { TrackApplication } from './pages/citizen/TrackApplication';
 import { UploadDocuments } from './pages/citizen/UploadDocuments';
 import { VerificationResults } from './pages/citizen/VerificationResults';
+import { CitizenAssistant } from './pages/citizen/CitizenAssistant';
 import { ApplicationReview } from './pages/officer/ApplicationReview';
 import { OfficerDashboard } from './pages/officer/Dashboard';
 import { DocumentInspection } from './pages/officer/DocumentInspection';
@@ -61,6 +62,7 @@ export function App() {
             <Route path="applications/:applicationId/verification" element={<VerificationResults />} />
             <Route path="applications/:applicationId/track" element={<TrackApplication />} />
             <Route path="track" element={<TrackApplication />} />
+            <Route path="assistant" element={<CitizenAssistant />} />
           </Route>
 
           {/* Government Officer Workbench */}

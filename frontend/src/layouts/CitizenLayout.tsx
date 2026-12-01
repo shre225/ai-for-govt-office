@@ -10,6 +10,7 @@ const citizenNavItems: SidebarNavItem[] = [
   { to: '/citizen/services', label: 'Browse Services', icon: 'bi-grid-1x2' },
   { to: '/citizen/apply', label: 'New Application', icon: 'bi-file-earmark-plus' },
   { to: '/citizen/track', label: 'Track Applications', icon: 'bi-signpost-split' },
+  { to: '/citizen/assistant', label: 'AI Citizen Assistant', icon: 'bi-chat-dots' },
 ];
 
 export function CitizenLayout() {
