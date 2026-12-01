@@ -28,7 +28,26 @@ export interface AIVerificationReport {
   missingDocuments: string[];
   findings: VerificationFinding[];
   recommendedAction: 'recommend_approve' | 'manual_review' | 'request_documents' | 'recommend_reject';
+  documents?: VerificationDocumentReport[];
+  consistencyDetails?: unknown;
+  verificationRunId?: string;
 }
+
+export interface VerificationDocumentReport {
+  documentId: string;
+  documentType?: string;
+  ocrEngine?: string;
+  ocrStatus?: string;
+  ocrFlags?: string[];
+  ocrPages?: Array<{ page?: number; text?: string; flags?: string[]; [key: string]: unknown }>;
+  ocrText?: string;
+  fields?: Record<string, unknown>;
+  fieldDetails?: Record<string, { evidence?: string; confidence?: number; page?: number; evidence_valid?: boolean; [key: string]: unknown }>;
+  extractionStatus?: string;
+  promptVersion?: string;
+  notes?: string;
+}
+
 
 export interface TimelineEvent {
   id: string;

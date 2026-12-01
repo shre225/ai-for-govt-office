@@ -8,6 +8,7 @@ import { officerService } from '../../services/officerService';
 import type { Application, OfficerDecisionPayload } from '../../types/application';
 import { formatDateTime } from '../../utils/helpers';
 import { OfficerEvidenceReview } from './OfficerEvidenceReview';
+import { OfficerCaseTimeline } from './OfficerCaseTimeline';
 
 export function ApplicationReview() {
   const { applicationId } = useParams<{ applicationId: string }>();
@@ -123,6 +124,8 @@ export function ApplicationReview() {
         </div>
       )}
 
+      <OfficerCaseTimeline applicationId={application.id} />
+
       <OfficerEvidenceReview applicationId={application.id} />
 
       <div className="row g-4">
@@ -194,6 +197,66 @@ export function ApplicationReview() {
               </>
             )}
           </div>
+
+          {/* Phase 8: processing health and structured extraction review */}
+          {report?.documents && report.documents.length > 0 && (
+            <div className="js-card p-4 mb-4">
+              <h2 className="h5 fw-bold mb-3"><i className="bi bi-file-earmark-check me-2 text-primary"/>Document Processing & Extracted Data</h2>
+              <div className="row g-3 mb-3">
+                {report.documents.map((docReport) => {
+                  const uploaded = application.documents.find((d) => d.id === docReport.documentId);
+                  const failed = docReport.extractionStatus === 'failed' || docReport.ocrStatus === 'failed' || /failed|error/i.test(docReport.notes || '');
+                  return <div className="col-md-6" key={docReport.documentId}>
+                    <div className={`border rounded-3 p-3 h-100 ${failed ? 'border-danger' : 'border-secondary-subtle'}`}>
+                      <div className="d-flex justify-content-between align-items-start gap-2">
+                        <div className="fw-semibold">{uploaded?.title || docReport.documentType || 'Document'}</div>
+                        <span className={`badge ${failed ? 'bg-danger' : docReport.fields && Object.keys(docReport.fields).length ? 'bg-success' : 'bg-warning text-dark'}`}>{failed ? 'Processing failed' : docReport.fields && Object.keys(docReport.fields).length ? 'Extracted' : 'Needs review'}</span>
+                      </div>
+                      <div className="small text-muted mt-1">OCR: {docReport.ocrEngine || 'Not reported'} · {docReport.ocrStatus || 'Status unavailable'}</div>
+                      {docReport.extractionStatus && <div className="small text-muted">Extraction: {docReport.extractionStatus}</div>}
+                      {docReport.ocrFlags?.length ? <div className="small text-warning-emphasis mt-2">Quality flags: {docReport.ocrFlags.join(', ')}</div> : null}
+                      {docReport.notes && <div className={`small mt-2 ${failed ? 'text-danger' : 'text-muted'}`}>{docReport.notes}</div>}
+                      {uploaded && <Link className="small d-inline-block mt-2" to={`/officer/applications/${application.id}/documents`}>Open document preview & inspection</Link>}
+                    </div>
+                  </div>;
+                })}
+              </div>
+              {report.documents.map((docReport) => {
+                const uploaded = application.documents.find((d) => d.id === docReport.documentId);
+                const fields = docReport.fields || {};
+                const details = docReport.fieldDetails || {};
+                if (!Object.keys(fields).length) return null;
+                return <div className="mb-4" key={`fields-${docReport.documentId}`}>
+                  <h3 className="h6 fw-bold">Extracted fields — {uploaded?.title || docReport.documentType || 'Document'}</h3>
+                  <div className="table-responsive"><table className="table table-sm table-bordered align-middle">
+                    <thead><tr><th>Field</th><th>Extracted value</th><th>Confidence</th><th>Evidence / page reference</th></tr></thead>
+                    <tbody>{Object.entries(fields).map(([field, value]) => {
+                      const detail = details[field] || {};
+                      return <tr key={field}><td className="text-capitalize">{field.replace(/_/g, ' ')}</td><td>{value === null || value === undefined || value === '' ? <span className="text-warning">Missing</span> : String(value)}</td><td>{typeof detail.confidence === 'number' ? `${Math.round(detail.confidence * 100)}%` : '—'}</td><td className="small">{detail.evidence || 'Evidence unavailable'}{typeof detail.page === 'number' ? ` · Page ${detail.page}` : ''}</td></tr>;
+                    })}</tbody>
+                  </table></div>
+                </div>;
+              })}
+            </div>
+          )}
+
+          {/* Phase 8: form-to-document comparison */}
+          {report?.documents && report.documents.length > 0 && (
+            <div className="js-card p-4 mb-4">
+              <h2 className="h5 fw-bold mb-3"><i className="bi bi-arrow-left-right me-2 text-primary"/>Application & Document Comparison</h2>
+              <div className="table-responsive"><table className="table table-sm table-bordered align-middle">
+                <thead><tr><th>Application field</th><th>Submitted value</th><th>Document value(s)</th><th>Review indicator</th></tr></thead>
+                <tbody>{Object.entries(application.formData).map(([field, formValue]) => {
+                  const normalized = field.toLowerCase().replace(/[^a-z0-9]/g, '');
+                  const matches = report.documents.flatMap((d) => Object.entries(d.fields || {}).filter(([key]) => key.toLowerCase().replace(/[^a-z0-9]/g, '') === normalized).map(([key, value]) => ({ key, value, doc: application.documents.find((u) => u.id === d.documentId)?.title || d.documentType || 'Document' })));
+                  const nonEmpty = matches.filter((m) => m.value !== null && m.value !== undefined && String(m.value).trim() !== '');
+                  const same = nonEmpty.every((m) => String(m.value).trim().toLowerCase() === String(formValue).trim().toLowerCase());
+                  return <tr key={field}><td>{field.replace(/([A-Z])/g, ' $1')}</td><td>{String(formValue)}</td><td>{matches.length ? nonEmpty.map((m, i) => <div key={`${m.doc}-${i}`}><span className="text-muted">{m.doc}: </span>{String(m.value)}</div>) : <span className="text-muted">No matching extracted field</span>}</td><td>{!matches.length || !nonEmpty.length ? <span className="badge bg-warning text-dark">Not verified</span> : same ? <span className="badge bg-success">Values align</span> : <span className="badge bg-warning text-dark">Officer review needed</span>}</td></tr>;
+                })}</tbody>
+              </table></div>
+              <div className="small text-muted">Comparisons are indicative and may not match differently named or formatted fields. They are not automated approval or rejection decisions.</div>
+            </div>
+          )}
 
           {/* Submitted Form Data */}
           <div className="js-card p-4 mb-4">

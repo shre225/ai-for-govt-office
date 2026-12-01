@@ -80,6 +80,21 @@ export const applicationService = {
     );
   },
 
+  async getApplicationTimeline(applicationId: string): Promise<Application['timeline']> {
+    return withApiFallback(
+      async () => {
+        const { data } = await apiClient.get<Application['timeline']>(`/applications/${applicationId}/timeline`);
+        return data;
+      },
+      async () => {
+        await simulateDelay(100);
+        const db = loadDemoDb();
+        const app = db.applications.find((a) => a.id === applicationId);
+        return app?.timeline || [];
+      },
+    );
+  },
+
   async getApplicationById(applicationId: string): Promise<Application> {
     return withApiFallback(
       async () => {

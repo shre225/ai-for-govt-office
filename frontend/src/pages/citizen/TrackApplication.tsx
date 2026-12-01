@@ -46,6 +46,18 @@ export function TrackApplication() {
     };
   }, [applicationId]);
 
+
+  useEffect(() => {
+    if (!selectedApp?.id) return;
+    let active = true;
+    applicationService.getApplicationTimeline(selectedApp.id)
+      .then((timeline) => {
+        if (active) setSelectedApp((current) => current && current.id === selectedApp.id ? { ...current, timeline } : current);
+      })
+      .catch(() => { /* retain the embedded timeline as a safe fallback */ });
+    return () => { active = false; };
+  }, [selectedApp?.id]);
+
   const handleLookup = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!searchRef.trim()) return;
