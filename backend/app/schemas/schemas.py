@@ -10,3 +10,11 @@ class InspectIn(BaseModel): status:str; officerComment:str|None=None
 class ServiceIn(BaseModel): code:str; name:str; department:str=""; category:str="Identity & Civil"; shortDescription:str=""; fullDescription:str=""; processingDays:int=15; feeInr:int=0; isActive:bool=True; eligibilitySummary:list[str]=Field(default_factory=list); formFields:list[dict]=Field(default_factory=list)
 class RequirementIn(BaseModel): serviceId:str; documentType:str; title:str; description:str=""; mandatory:bool=True; acceptedFormats:list[str]=Field(default_factory=lambda:["pdf","jpg","png"]); maxSizeMb:int=5; aiCheckPoints:list[str]=Field(default_factory=list)
 class RuleIn(BaseModel): serviceId:str; ruleName:str; field:str; operator:str; value:str; failureMessage:str=""; severity:str="warning"; isActive:bool=True
+
+class FindingReviewUpdate(BaseModel):
+    findingId:str
+    action:str
+    remarks:str=""
+class OfficerReviewIn(BaseModel):
+    updates:list[FindingReviewUpdate]=Field(default_factory=list)
+    reviewNote:str=""

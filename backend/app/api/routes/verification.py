@@ -7,6 +7,7 @@ from app.core.dependencies import current_user
 from app.core.config import settings
 from app.ai.pipeline import run_document_pipeline,run_rules
 from app.ai.deterministic_verification import compare_sources
+import uuid
 router=APIRouter(tags=['Verification'])
 
 @router.post('/applications/{aid}/verify')
@@ -41,6 +42,8 @@ def verify(aid:str,db:Session=Depends(get_db),user=Depends(current_user)):
     findings.extend(run_rules(a.form_data or {},rules))
     consistency_findings,consistency,consistency_meta=compare_sources(a.form_data or {},doc_reports)
     findings.extend(consistency_findings)
+    for finding in findings:
+        finding.setdefault('findingId', str(uuid.uuid4()))
     rule_warnings=sum(1 for x in findings if x.get('status')=='WARNING')
     run=VerificationRun(application_id=a.id,status='completed',overall_outcome='review_required',report={})
     db.add(run);db.flush()

@@ -2,6 +2,9 @@ from fastapi import APIRouter,Depends,HTTPException
 from sqlalchemy.orm import Session
 from app.db.database import get_db
 from app.models.models import Application,User,Service,AuditLog
+from app.models.verification import VerificationRun
+from app.schemas.schemas import OfficerReviewIn
+from app.ai.officer_review import apply_finding_reviews, build_review_queue_item
 from app.schemas.schemas import DecisionIn
 from app.core.dependencies import role_required
 from app.api.routes.applications import app_out
@@ -15,3 +18,31 @@ def decision(aid:str,data:DecisionIn,db:Session=Depends(get_db),off=Depends(role
  if data.decision not in ["approved","rejected","action_required"]: raise HTTPException(400,"Invalid decision")
  a.status=data.decision;a.officer_remarks=data.remarks;a.assigned_officer_id=off.id;a.requested_documents=data.requestedDocuments if data.decision=="action_required" else []
  db.add(AuditLog(actor_id=off.id,action="APPLICATION_DECISION",target_type="application",target_id=a.id,details=data.decision+": "+data.remarks));db.commit();db.refresh(a);return app_out(a,db)
+
+
+@router.get("/review-queue")
+def review_queue(db:Session=Depends(get_db),off=Depends(role_required("officer","admin"))):
+    items=[]
+    apps=db.query(Application).order_by(Application.updated_at.desc()).all()
+    for a in apps:
+        latest=db.query(VerificationRun).filter(VerificationRun.application_id==a.id).order_by(VerificationRun.created_at.desc()).first()
+        if a.status not in ("approved", "rejected"):
+            items.append(build_review_queue_item(a,latest))
+    return items
+
+@router.post("/applications/{aid}/review")
+def review_findings(aid:str,data:OfficerReviewIn,db:Session=Depends(get_db),off=Depends(role_required("officer","admin"))):
+    a=db.query(Application).filter(Application.id==aid).first()
+    if not a: raise HTTPException(404,"Application not found")
+    run=db.query(VerificationRun).filter(VerificationRun.application_id==aid).order_by(VerificationRun.created_at.desc()).first()
+    if not run: raise HTTPException(409,"Run verification before reviewing findings")
+    try:
+        updated=apply_finding_reviews(run.report or {},[u.model_dump() for u in data.updates],off.id,data.reviewNote)
+    except ValueError as exc:
+        raise HTTPException(400,str(exc))
+    run.report=updated
+    a.assigned_officer_id=off.id
+    a.status="under_officer_review"
+    db.add(AuditLog(actor_id=off.id,action="FINDINGS_REVIEWED",target_type="verification_run",target_id=run.id,details=f"Reviewed {len(data.updates)} finding(s); note: {data.reviewNote[:500]}"))
+    db.commit()
+    return {"applicationId":aid,"verificationRunId":run.id,"humanReview":updated.get("humanReview"),"findings":updated.get("findings",[])}
