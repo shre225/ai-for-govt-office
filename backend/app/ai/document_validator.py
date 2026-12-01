@@ -28,9 +28,9 @@ def validate_document(content: bytes, filename: str, declared_mime: str):
     detected = None
     if content.startswith(b"%PDF-"):
         detected = "application/pdf"
-    elif content.startswith(b"\\xff\\xd8\\xff"):
+    elif content.startswith(bytes((0xFF, 0xD8, 0xFF))):
         detected = "image/jpeg"
-    elif content.startswith(b"\\x89PNG\\r\\n\\x1a\\n"):
+    elif content.startswith(bytes((0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A))):
         detected = "image/png"
     elif content.startswith(b"RIFF") and content[8:12] == b"WEBP":
         detected = "image/webp"

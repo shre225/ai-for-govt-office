@@ -3,6 +3,7 @@ from sqlalchemy.orm import Session
 from app.db.database import get_db
 from app.models.models import Application,Document,Requirement,Rule,User
 from app.models.verification import VerificationRun,VerificationCheck,ExtractedField
+from app.models.models import AuditLog
 from app.core.dependencies import current_user
 from app.core.config import settings
 from app.ai.pipeline import run_document_pipeline,run_rules
@@ -15,6 +16,8 @@ def verify(aid:str,db:Session=Depends(get_db),user=Depends(current_user)):
     a=db.query(Application).filter(Application.id==aid).first()
     if not a: raise HTTPException(404,'Application not found')
     if user.role=='citizen' and a.citizen_id!=user.id: raise HTTPException(403,'Forbidden')
+    if user.role=='officer' and a.assigned_officer_id!=user.id: raise HTTPException(403,'Application is not assigned to you')
+    if user.role not in ('citizen','officer','admin'): raise HTTPException(403,'Forbidden')
     docs=db.query(Document).filter(Document.application_id==aid).all()
     reqs=db.query(Requirement).filter(Requirement.service_id==a.service_id).all()
     rules=db.query(Rule).filter(Rule.service_id==a.service_id,Rule.is_active==True).all()
@@ -24,6 +27,11 @@ def verify(aid:str,db:Session=Depends(get_db),user=Depends(current_user)):
         if r.mandatory and not uploaded: missing.append(r.title)
         findings.append({'type':'missing_document','severity':'high' if r.mandatory else 'low','title':r.title,'description':'Document uploaded' if uploaded else 'Required document missing','status':'PASS' if uploaded else 'WARNING','fieldAffected':r.document_type})
     total_req=sum(1 for r in reqs if r.mandatory); completeness=100 if total_req==0 else round(100*(total_req-len(missing))/total_req)
+    # A rerun refreshes extracted-field rows for this application's documents
+    # while preserving prior verification runs/reports as history.
+    document_ids=[d.id for d in docs]
+    if document_ids:
+        db.query(ExtractedField).filter(ExtractedField.document_id.in_(document_ids)).delete(synchronize_session=False)
     extracted_records=[]; doc_reports=[]
     for d in docs:
         try:
@@ -52,6 +60,7 @@ def verify(aid:str,db:Session=Depends(get_db),user=Depends(current_user)):
     score=max(0,min(100,completeness-rule_warnings*5))
     report={'generatedAt':run.created_at.isoformat(),'overallScore':score,'eligibilityPassed':False,'completenessScore':completeness,'consistencyScore':consistency,'consistencyDetails':consistency_meta,'summary':'Automated document intake and configured-rule screening only. This is not an official eligibility determination; officer review is required.','missingDocuments':missing,'findings':findings,'recommendedAction':'request_documents' if missing else 'manual_review','documents':doc_reports,'verificationRunId':run.id}
     run.report=report; a.status='action_required' if missing else 'under_officer_review'
+    db.add(AuditLog(actor_id=user.id,action='VERIFICATION_RUN',target_type='application',target_id=a.id,details=f'run={run.id};documents={len(docs)};findings={len(findings)}'))
     db.commit()
     return report
 
@@ -61,4 +70,6 @@ def get_run(run_id:str,db:Session=Depends(get_db),user=Depends(current_user)):
     if not run: raise HTTPException(404,'Verification run not found')
     a=db.query(Application).filter(Application.id==run.application_id).first()
     if user.role=='citizen' and a.citizen_id!=user.id: raise HTTPException(403,'Forbidden')
+    if user.role=='officer' and a.assigned_officer_id!=user.id: raise HTTPException(403,'Application is not assigned to you')
+    if user.role not in ('citizen','officer','admin'): raise HTTPException(403,'Forbidden')
     return run.report

@@ -3,6 +3,7 @@ import uuid
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Form
+from fastapi.responses import FileResponse
 from sqlalchemy.orm import Session
 
 from app.db.database import get_db
@@ -10,7 +11,7 @@ from app.models.models import Application, Document, AuditLog, Requirement
 from app.core.config import settings
 from app.core.dependencies import current_user, role_required
 from app.schemas.schemas import InspectIn
-from app.ai.document_validator import validate_document, DocumentValidationError
+from app.ai.document_validator import validate_document, DocumentValidationError, MAX_FILE_BYTES
 
 router = APIRouter(prefix="/documents", tags=["Documents"])
 
@@ -75,7 +76,8 @@ def upload(
     if documentType.strip().lower() != requirement.document_type.strip().lower():
         raise HTTPException(400, "Document type does not match the selected requirement")
 
-    content = file.file.read()
+    # Read only one byte beyond the configured limit to avoid unbounded memory use.
+    content = file.file.read(MAX_FILE_BYTES + 1)
     try:
         detected_mime, file_hash = validate_document(content, file.filename or "", file.content_type or "")
     except DocumentValidationError as exc:
@@ -83,7 +85,7 @@ def upload(
 
     # Detect exact duplicates within this application using hashes of previously stored
     # documents. This avoids a schema migration for this initial hardening stage.
-    for existing in db.query(Document).filter(Document.application_id == a.id).all():
+    for existing in db.query(Document).filter(Document.application_id == a.id, Document.requirement_id != requirementId).all():
         try:
             with open(existing.file_path, "rb") as prior:
                 if __import__("hashlib").sha256(prior.read()).hexdigest() == file_hash:
@@ -100,6 +102,7 @@ def upload(
     with open(path, "xb") as stored_file:
         stored_file.write(content)
 
+    replaced_paths = []
     try:
         d = Document(
             application_id=a.id,
@@ -114,6 +117,10 @@ def upload(
         )
         db.add(d)
         db.flush()
+        replaced = db.query(Document).filter(Document.application_id == a.id, Document.requirement_id == requirementId, Document.id != d.id).all()
+        replaced_paths = [old.file_path for old in replaced]
+        for old in replaced:
+            db.delete(old)
         db.add(AuditLog(
             actor_id=user.id,
             action="DOCUMENT_UPLOADED",
@@ -123,6 +130,12 @@ def upload(
         ))
         db.commit()
         db.refresh(d)
+        # Remove replaced files only after the new upload and DB transaction succeed.
+        for old_path in replaced_paths:
+            try:
+                os.remove(old_path)
+            except OSError:
+                pass
         return out(d)
     except Exception:
         db.rollback()
@@ -131,6 +144,30 @@ def upload(
         except OSError:
             pass
         raise
+
+
+@router.get("/{did}/file")
+def get_document_file(did: str, db: Session = Depends(get_db), user=Depends(current_user)):
+    d = db.query(Document).filter(Document.id == did).first()
+    if not d:
+        raise HTTPException(404, "Document not found")
+    a = db.query(Application).filter(Application.id == d.application_id).first()
+    if not a:
+        raise HTTPException(404, "Application not found")
+    authorize_application_access(a, user)
+    # Resolve both paths to prevent traversal and ensure files stay inside upload storage.
+    root = Path(settings.upload_dir).resolve()
+    stored = Path(d.file_path).resolve()
+    try:
+        stored.relative_to(root)
+    except ValueError:
+        raise HTTPException(404, "Document file not found")
+    if not stored.is_file():
+        raise HTTPException(404, "Document file not found")
+    return FileResponse(
+        str(stored), media_type=d.mime_type or "application/octet-stream",
+        filename=d.file_name, headers={"X-Content-Type-Options": "nosniff", "Cache-Control": "private, no-store"}
+    )
 
 
 @router.delete("/{did}")

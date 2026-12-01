@@ -38,9 +38,8 @@ export const documentService = {
         form.append('documentType', payload.documentType);
         form.append('title', payload.title);
         form.append('file', payload.file);
-        const { data } = await apiClient.post<UploadedDocument>('/documents/upload', form, {
-          headers: { 'Content-Type': 'multipart/form-data' },
-        });
+        // Let the browser/Axios set multipart Content-Type with the required boundary.
+        const { data } = await apiClient.post<UploadedDocument>('/documents/upload', form);
         return data;
       },
       async () => {

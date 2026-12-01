@@ -1,10 +1,11 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { ChangeEvent, DragEvent } from 'react';
 import type { UploadedDocument } from '../types/document';
 import type { DocumentRequirement } from '../types/service';
 import { formatFileSize } from '../utils/helpers';
 import { LoadingSpinner } from './LoadingSpinner';
 import { StatusBadge } from './StatusBadge';
+import { apiClient } from '../services/api';
 
 interface DocumentUploadProps {
   requirement: DocumentRequirement;
@@ -24,6 +25,21 @@ export function DocumentUpload({
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [showPreview, setShowPreview] = useState(false);
+  const [securePreviewUrl, setSecurePreviewUrl] = useState<string | null>(null);
+  const [previewLoading, setPreviewLoading] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    let objectUrl: string | null = null;
+    if (showPreview && existingDocument?.id) {
+      setPreviewLoading(true);
+      apiClient.get(`/documents/${existingDocument.id}/file`, { responseType: 'blob' })
+        .then(({ data }) => { objectUrl = URL.createObjectURL(data); if (active) setSecurePreviewUrl(objectUrl); })
+        .catch(() => { if (active) setError('Secure preview could not be loaded.'); })
+        .finally(() => { if (active) setPreviewLoading(false); });
+    } else { setSecurePreviewUrl(null); }
+    return () => { active = false; if (objectUrl) URL.revokeObjectURL(objectUrl); };
+  }, [showPreview, existingDocument?.id]);
 
   const handleFile = async (file: File) => {
     setError(null);
@@ -136,14 +152,11 @@ export function DocumentUpload({
             </div>
           </div>
 
-          {showPreview && existingDocument.previewUrl && (
-            <div className="mt-3 pt-3 border-top text-center">
-              <img
-                src={existingDocument.previewUrl}
-                alt={existingDocument.title}
-                className="img-fluid rounded border shadow-sm"
-                style={{ maxHeight: 320, objectFit: 'contain' }}
-              />
+          {showPreview && (
+            <div className="mt-3 pt-3 border-top">
+              {previewLoading ? <div className="small text-muted">Loading secure preview…</div> : securePreviewUrl ? (
+                existingDocument.mimeType.startsWith('image/') ? <div className="text-center"><img src={securePreviewUrl} alt={existingDocument.title} className="img-fluid rounded border shadow-sm" style={{ maxHeight: 320, objectFit: 'contain' }} /></div> : existingDocument.mimeType === 'application/pdf' ? <iframe title={`Preview ${existingDocument.title}`} src={securePreviewUrl} className="w-100 border rounded" style={{ height: 420 }} /> : <a href={securePreviewUrl} target="_blank" rel="noreferrer">Open secure document preview</a>
+              ) : <div className="small text-muted">Preview unavailable.</div>}
             </div>
           )}
         </div>

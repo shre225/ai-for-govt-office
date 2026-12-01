@@ -10,7 +10,10 @@ from app.core.dependencies import role_required
 from app.api.routes.applications import app_out
 router=APIRouter(prefix="/officer",tags=["Officer"])
 @router.get("/applications")
-def all_apps(db:Session=Depends(get_db),off=Depends(role_required("officer","admin"))): return [app_out(a,db) for a in db.query(Application).order_by(Application.updated_at.desc()).all()]
+def all_apps(db:Session=Depends(get_db),off=Depends(role_required("officer","admin"))):
+    query=db.query(Application).order_by(Application.updated_at.desc())
+    if off.role == "officer": query=query.filter(Application.assigned_officer_id==off.id)
+    return [app_out(a,db) for a in query.all()]
 @router.post("/applications/{aid}/decision")
 def decision(aid:str,data:DecisionIn,db:Session=Depends(get_db),off=Depends(role_required("officer","admin"))):
  a=db.query(Application).filter(Application.id==aid).first()
@@ -23,7 +26,9 @@ def decision(aid:str,data:DecisionIn,db:Session=Depends(get_db),off=Depends(role
 @router.get("/review-queue")
 def review_queue(db:Session=Depends(get_db),off=Depends(role_required("officer","admin"))):
     items=[]
-    apps=db.query(Application).order_by(Application.updated_at.desc()).all()
+    app_query=db.query(Application).order_by(Application.updated_at.desc())
+    if off.role == "officer": app_query=app_query.filter(Application.assigned_officer_id==off.id)
+    apps=app_query.all()
     for a in apps:
         latest=db.query(VerificationRun).filter(VerificationRun.application_id==a.id).order_by(VerificationRun.created_at.desc()).first()
         if a.status not in ("approved", "rejected"):
@@ -34,6 +39,7 @@ def review_queue(db:Session=Depends(get_db),off=Depends(role_required("officer",
 def review_findings(aid:str,data:OfficerReviewIn,db:Session=Depends(get_db),off=Depends(role_required("officer","admin"))):
     a=db.query(Application).filter(Application.id==aid).first()
     if not a: raise HTTPException(404,"Application not found")
+    if off.role == "officer" and a.assigned_officer_id != off.id: raise HTTPException(403,"Application is not assigned to you")
     run=db.query(VerificationRun).filter(VerificationRun.application_id==aid).order_by(VerificationRun.created_at.desc()).first()
     if not run: raise HTTPException(409,"Run verification before reviewing findings")
     try:
